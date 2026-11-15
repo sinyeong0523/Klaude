@@ -16,16 +16,16 @@ class TokenizerConfig:
     bos_token: str = "[BOS]"
     eos_token: str = "[EOS]"
     cls_token: str = "[CLS]"
-    vocab_size: int = 51200
+    vocab_size: int = 32000
 
 
 @dataclass
 class ModelConfig:
-    vocab_size: int = 51200
+    vocab_size: int = 32000
     hidden_size: int = 1024
-    intermediate_size: int = 4096
+    intermediate_size: int = 2816
     num_attention_heads: int = 16
-    num_hidden_layers: int = 16
+    num_hidden_layers: int = 32
     rms_norm_eps: float = 1e-6
 
 
