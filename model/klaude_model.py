@@ -5,8 +5,8 @@ from torch import nn
 
 # hidden_states 받아서 정규화 하는 class 
 # 파라미터를 fp32로 통일하여 형변환 코드 생략 
-# 입력 : hidden_states - [B, N, D]
-# 출력 : hidden_states (정규화 된) - [B, N, D]
+# 입력 : hidden_states
+# 출력 : hidden_states (정규화 된)
 class RMSNorm(nn.Module):
     def __init__(self, hidden_size, eps: float = 1e-6) -> None:
         super().__init__()
@@ -21,8 +21,8 @@ class RMSNorm(nn.Module):
 
 # SiLU를 통해 비선형성을 부여하는 Feed Forward class
 # SwiGLU의 Gate를 통해 비선형 표현력 부여 
-# 입력 : hidden_states - [B, N ,D]
-# 출력 : hidden_states - [B, N ,D]
+# 입력 : hidden_states 
+# 출력 : hidden_states
 class MLPLayer(nn.Module):
     def __init__(self, hidden_size: int, intermediate_size: int):
         super().__init__()
@@ -40,7 +40,7 @@ class MLPLayer(nn.Module):
 # 2048 max_seq_len에 맞게 rope_theta 기본값 10000 설정
 # dim은 head_dim 값
 # 입력 : hidden_state, position_ids
-# 출력 : position_embeddings - (B, N ,D) 회전 계수
+# 출력 : position_embeddings - 회전 계수
 class RotaryEmbedding(nn.Module):
     inv_freq: torch.Tensor
 
@@ -65,11 +65,14 @@ class RotaryEmbedding(nn.Module):
 
         return cos.to(dtype=x.dtype), sin.to(dtype=x.dtype)
 
+
 # Q, K 벡터를 분리 후 뒤쪽 절반을 부호 반전 후 앞으로 이동
+# 입출력 : QK 텐서
 def rotate_half(x: torch.Tensor) -> torch.Tensor:
     x1 = x[..., : x.shape[-1] // 2]
     x2 = x[..., x.shape[-1] // 2 :]
     return torch.cat((-x2, x1), dim=-1)
+
 
 # Q, K, position_emb 값을 받아서 RoPE 위치 값을 Q, K에 반영
 # 입력 : Q 텐서, K 텐서, cos 회전 계수, sin 회전 계수
@@ -82,3 +85,43 @@ def apply_rotary_pos_embedding(
     query_embed = (query * cos) + (rotate_half(query) * sin)
     key_embed = (key * cos) + (rotate_half(key) * sin)
     return query_embed, key_embed
+
+
+# hidden_state, head 개수, eps 값을 받아 어텐션을 수행하는 class
+# KV 캐시와 Padding Mask 기능 이후 추가 예정
+# 입력 : hidden_state, num_heads, eps
+# 출력 : hidden_state
+class SelfAttention(nn.Module):
+    def __init__(self, hidden_size: int, num_attention_heads: int, rms_norm_eps: float):
+        super().__init__()
+        self.head_dim = hidden_size // num_attention_heads
+        self.scaling = self.head_dim**-0.5
+
+        self.q_proj = nn.Linear(hidden_size, num_attention_heads * self.head_dim, bias=False)
+        self.k_proj = nn.Linear(hidden_size, num_attention_heads * self.head_dim, bias=False)
+        self.v_proj = nn.Linear(hidden_size, num_attention_heads * self.head_dim, bias=False)
+        self.o_proj = nn.Linear(num_attention_heads * self.head_dim, hidden_size, bias=False)
+
+        self.q_layer_norm = RMSNorm(self.head_dim, eps=rms_norm_eps)
+        self.k_layer_norm = RMSNorm(self.head_dim, eps=rms_norm_eps)
+
+    def forward(
+        self, hidden_states: torch.Tensor, position_embeddings: tuple[torch.Tensor, torch.Tensor]
+    ) -> torch.Tensor:
+        input_shape = hidden_states.shape[:-1]
+        hidden_shape = (*input_shape, -1, self.head_dim)
+
+        query_states = self.q_layer_norm(self.q_proj(hidden_states).view(hidden_shape)).transpose(1, 2)
+        key_states = self.k_layer_norm(self.k_proj(hidden_states).view(hidden_shape)).transpose(1, 2)
+        value_states = self.v_proj(hidden_states).view(hidden_shape).transpose(1, 2)
+
+        query_states, key_states = apply_rotary_pos_embedding(query_states, key_states, *position_embeddings)
+
+        attn_output = nn.functional.scaled_dot_product_attention(
+            query_states, key_states, value_states, scale=self.scaling, is_causal=True
+        )
+        attn_output = attn_output.transpose(1, 2).contiguous()
+
+        attn_output = attn_output.reshape(*input_shape, -1).contiguous()
+        attn_output = self.o_proj(attn_output)
+        return attn_output
