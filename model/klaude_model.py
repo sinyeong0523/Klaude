@@ -125,3 +125,38 @@ class SelfAttention(nn.Module):
         attn_output = attn_output.reshape(*input_shape, -1).contiguous()
         attn_output = self.o_proj(attn_output)
         return attn_output
+
+
+# 디코더 레이어 클래스 
+# 정규화 > 어텐션  > residual > 정규화 > feedforward > residual
+# 입력 : hidden_states, 포지션 임베딩
+# 출력 : hidden_states
+class DecoderLayer(nn.Module):
+    def __init__(self, hidden_size: int, intermediate_size: int, num_attention_heads: int, rms_norm_eps: float):
+        super().__init__()
+        self.hidden_size = hidden_size
+
+        self.self_attn = SelfAttention(
+            hidden_size=hidden_size, num_attention_heads=num_attention_heads, rms_norm_eps=rms_norm_eps
+        )
+
+        self.mlp = MLPLayer(hidden_size, intermediate_size)
+        self.input_layer_norm = RMSNorm(hidden_size, eps=rms_norm_eps)
+        self.post_attention_layer_norm = RMSNorm(hidden_size, eps=rms_norm_eps)
+
+    def forward(
+        self, hidden_states: torch.Tensor, position_embeddings: tuple[torch.Tensor, torch.Tensor]
+    ) -> torch.Tensor:
+        residual = hidden_states
+        hidden_states = self.input_layer_norm(hidden_states)
+
+        # Self Attention
+        hidden_states = self.self_attn(hidden_states=hidden_states, position_embeddings=position_embeddings)
+        hidden_states = residual + hidden_states
+
+        # Fully Connected
+        residual = hidden_states
+        hidden_states = self.post_attention_layer_norm(hidden_states)
+        hidden_states = self.mlp(hidden_states)
+        hidden_states = residual + hidden_states
+        return hidden_states
