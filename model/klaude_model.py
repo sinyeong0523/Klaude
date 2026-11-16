@@ -88,8 +88,9 @@ def apply_rotary_pos_embedding(
 
 
 # hidden_state, head 개수, eps 값을 받아 어텐션을 수행하는 class
-# KV 캐시와 Padding Mask 기능 이후 추가 예정
-# 입력 : hidden_state, num_heads, eps
+# 마스킹 및 패딩 마스킹 기능 구현
+# KV 캐시 기능 이후 추가 예정
+# 입력 : hidden_state, 포지션 임베딩, 어텐션 마스크
 # 출력 : hidden_state
 class SelfAttention(nn.Module):
     def __init__(self, hidden_size: int, num_attention_heads: int, rms_norm_eps: float):
@@ -106,7 +107,7 @@ class SelfAttention(nn.Module):
         self.k_layer_norm = RMSNorm(self.head_dim, eps=rms_norm_eps)
 
     def forward(
-        self, hidden_states: torch.Tensor, position_embeddings: tuple[torch.Tensor, torch.Tensor]
+        self, hidden_states: torch.Tensor, position_embeddings: tuple[torch.Tensor, torch.Tensor], attention_mask
     ) -> torch.Tensor:
         input_shape = hidden_states.shape[:-1]
         hidden_shape = (*input_shape, -1, self.head_dim)
@@ -118,7 +119,7 @@ class SelfAttention(nn.Module):
         query_states, key_states = apply_rotary_pos_embedding(query_states, key_states, *position_embeddings)
 
         attn_output = nn.functional.scaled_dot_product_attention(
-            query_states, key_states, value_states, scale=self.scaling, is_causal=True
+            query_states, key_states, value_states, scale=self.scaling, attn_mask=attention_mask, is_causal=False
         )
         attn_output = attn_output.transpose(1, 2).contiguous()
 
@@ -129,7 +130,8 @@ class SelfAttention(nn.Module):
 
 # 디코더 레이어 클래스 
 # 정규화 > 어텐션  > residual > 정규화 > feedforward > residual
-# 입력 : hidden_states, 포지션 임베딩
+#KV 캐시 기능 구현 예정
+# 입력 : hidden_states, 포지션 임베딩, 어텐션 마스크
 # 출력 : hidden_states
 class DecoderLayer(nn.Module):
     def __init__(self, hidden_size: int, intermediate_size: int, num_attention_heads: int, rms_norm_eps: float):
@@ -145,13 +147,13 @@ class DecoderLayer(nn.Module):
         self.post_attention_layer_norm = RMSNorm(hidden_size, eps=rms_norm_eps)
 
     def forward(
-        self, hidden_states: torch.Tensor, position_embeddings: tuple[torch.Tensor, torch.Tensor]
+        self, hidden_states: torch.Tensor, position_embeddings: tuple[torch.Tensor, torch.Tensor], attention_mask
     ) -> torch.Tensor:
         residual = hidden_states
         hidden_states = self.input_layer_norm(hidden_states)
 
         # Self Attention
-        hidden_states = self.self_attn(hidden_states=hidden_states, position_embeddings=position_embeddings)
+        hidden_states = self.self_attn(hidden_states=hidden_states, position_embeddings=position_embeddings, attention_mask=attention_mask)
         hidden_states = residual + hidden_states
 
         # Fully Connected
@@ -166,7 +168,7 @@ class DecoderLayer(nn.Module):
 # 임베딩 > 포지션 임베딩 > 디코더 레이어(32 layer) > 정규화 > lm_head
 # 체크포인트 기능 제거 (96GB VRAM이면 SLM에서 충분)
 # 파라미터 처음에 알아서 초기화 해줌
-# 어텐션 마스크 및 패딩 마스크 기능 구현 예정
+# 어텐션 마스크 및 패딩 마스크 기능 구현
 # KV 캐시 기능 구현 예정
 # 입력 :
 # 출력 : 
@@ -216,6 +218,19 @@ class KlaudeGPT(nn.Module):
             nn.init.ones_(module.weight)
         
     def forward(self, input_ids: torch.LongTensor) -> torch.Tensor:
+
+        attention_mask = input_ids.ne(self.pad_token_id)
+        seq_len = input_ids.shape[1]
+        causal_mask = torch.ones(
+            (seq_len, seq_len),
+            device = input_ids.device,
+            dtype=torch.bool,
+        ).tril()
+        attention_mask = (
+            causal_mask[None, None, :, :]
+            & attention_mask[:, None, None, :]
+        )
+
         inputs_embeds = self.embed_tokens(input_ids)
 
         position_ids = torch.arange(inputs_embeds.shape[1], device=inputs_embeds.device)
@@ -225,7 +240,7 @@ class KlaudeGPT(nn.Module):
         position_embeddings = self.rotary_emb(hidden_states, position_ids)
 
         for decoder_layer in self.decoder_layers:
-            hidden_states = decoder_layer(hidden_states, position_embeddings)
+            hidden_states = decoder_layer(hidden_states, position_embeddings, attention_mask)
 
         hidden_states = self.layer_norm(hidden_states)
         logits = self.lm_head(hidden_states)
