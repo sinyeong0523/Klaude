@@ -45,7 +45,7 @@ class PretrainConfig:
     gradient_checkpointing: bool = False
     use_torch_compile: bool = False
 
-    # 4. Optimizer 설정
+    # Optimizer 설정
     optimizer: str = "adamw"
     learning_rate: float = 3e-3
     adam_betas: tuple[float, float] = (0.9, 0.95)
@@ -53,7 +53,7 @@ class PretrainConfig:
     weight_decay: float = 0.01
     max_grad_norm: float = 1.0
 
-    # 5. Learning Rate Scheduler 설정
+    # Learning Rate Scheduler 설정
     lr_scheduler: str = "wsd"
     warmup_ratio: float = 0.01
     decay_ratio: float = 0.20
