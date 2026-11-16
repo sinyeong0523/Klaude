@@ -160,3 +160,73 @@ class DecoderLayer(nn.Module):
         hidden_states = self.mlp(hidden_states)
         hidden_states = residual + hidden_states
         return hidden_states
+
+
+# input_ids 받아서 최종적으로 logits을 출력하는 클래스
+# 임베딩 > 포지션 임베딩 > 디코더 레이어(32 layer) > 정규화 > lm_head
+# 체크포인트 기능 제거 (96GB VRAM이면 SLM에서 충분)
+# 파라미터 처음에 적절히 초기화
+# 어텐션 마스크 및 패딩 마스크 기능 구현 예정
+# KV 캐시 기능 구현 예정
+# 입력 :
+# 출력 : 
+class KlaudeGPT(nn.Module):
+    def __init__(
+        self,
+        pad_token_id: int,
+        vocab_size: int,
+        hidden_size: int,
+        intermediate_size: int,
+        num_attention_heads: int,
+        num_hidden_layers: int,
+        rms_norm_eps: float = 1e-6,
+    ):
+        super().__init__()
+
+        self.pad_token_id = pad_token_id
+
+        self.embed_tokens = nn.Embedding(vocab_size, hidden_size, padding_idx=pad_token_id)
+        self.rotary_emb = RotaryEmbedding(hidden_size // num_attention_heads)
+
+        self.decoder_layers = nn.ModuleList(
+            [
+                DecoderLayer(hidden_size, intermediate_size, num_attention_heads, rms_norm_eps)
+                for _ in range(num_hidden_layers)
+            ]
+        )
+
+        self.layer_norm = RMSNorm(hidden_size, eps=rms_norm_eps)
+        self.lm_head = nn.Linear(hidden_size, vocab_size, bias=False)
+
+        # Initialize weights
+        self.apply(self._init_weights)
+
+    @torch.no_grad()
+    def _init_weights(self, module):
+        std = 0.02
+        if isinstance(module, nn.Linear):
+            nn.init.normal_(module.weight, mean=0.0, std=std)
+            if module.bias is not None:
+                nn.init.zeros_(module.bias)
+        elif isinstance(module, nn.Embedding):
+            nn.init.normal_(module.weight, mean=0.0, std=std)
+            if module.padding_idx is not None:
+                nn.init.zeros_(module.weight[module.padding_idx])
+        elif isinstance(module, RMSNorm):
+            nn.init.ones_(module.weight)
+        
+    def forward(self, input_ids: torch.LongTensor) -> torch.Tensor:
+        inputs_embeds = self.embed_tokens(input_ids)
+
+        position_ids = torch.arange(inputs_embeds.shape[1], device=inputs_embeds.device)
+        position_ids = position_ids.unsqueeze(0)
+
+        hidden_states = inputs_embeds
+        position_embeddings = self.rotary_emb(hidden_states, position_ids)
+
+        for decoder_layer in self.decoder_layers:
+            hidden_states = decoder_layer(hidden_states, position_embeddings)
+
+        hidden_states = self.layer_norm(hidden_states)
+        logits = self.lm_head(hidden_states)
+        return logits
