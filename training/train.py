@@ -1,8 +1,17 @@
+import logging
+from itertools import islice
+from time import perf_counter
+
 import torch
 import torch.nn.functional as F
 
 from configs import PretrainConfig
 from torch.utils.data import DataLoader
+
+from pathlib import Path
+from checkpoints.checkpoint import save_checkpoint
+
+logger = logging.getLogger(__name__)
 
 # 학습 설정값의 유효성 검증
 def validate_config(config: PretrainConfig) -> None:
@@ -84,7 +93,7 @@ def get_learning_rate(
     progress = (step - decay_start + 1) / decay_steps
     return peak_lr + (config.min_lr - peak_lr) * progress
 
-# 다음 단어 예측을 위한 Cross Entropy Loss 계산
+# 다음 토큰 예측을 위한 Cross Entropy Loss 계산
 def compute_next_token_loss(
     logits: torch.Tensor,
     labels: torch.Tensor,
@@ -166,15 +175,18 @@ def train_step(
 
     return (total_loss / total_tokens).item(), total_tokens
 
-# DataLoader를 순회하며 Gradient Accumulation 기반 한 Epoch 학습
+# 학습 및 재개를 수행하며 Logging과 Checkpoint 관리
 def train_one_epoch(
     model: torch.nn.Module,
     train_loader: DataLoader,
     optimizer: torch.optim.Optimizer,
     config: PretrainConfig,
     total_steps: int,
+    start_step: int = 0,
+    initial_tokens: int = 0,
 ) -> float:
     accumulation_steps = config.gradient_accumulation_steps
+    log_interval = config.log_interval_steps
 
     if type(accumulation_steps) is not int or accumulation_steps < 1:
         raise ValueError(
@@ -186,55 +198,187 @@ def train_one_epoch(
             "현재 WSD 설정에서는 전체 학습 Step이 2 이상이어야 합니다."
         )
 
+    if type(log_interval) is not int or log_interval < 1:
+        raise ValueError(
+            "Logging 주기는 1 이상의 정수여야 합니다."
+        )
+
+    if (
+        type(config.checkpoint_interval_steps) is not int
+        or config.checkpoint_interval_steps < 1
+    ):
+        raise ValueError(
+            "Checkpoint 저장 주기는 1 이상의 정수여야 합니다."
+        )
+
+    # 학습 재개 정보 검증
+    if type(start_step) is not int or not 0 <= start_step < total_steps:
+        raise ValueError("학습 시작 Step이 올바르지 않습니다.")
+
+    if type(initial_tokens) is not int or initial_tokens < 0:
+        raise ValueError("초기 누적 토큰 수가 올바르지 않습니다.")
+
+    device = next(model.parameters()).device
+    data_iterator = iter(train_loader)
+
+    # 완료한 Step에 해당하는 Batch 건너뛰기
+    skip_batches = start_step * accumulation_steps
+
+    for _ in range(skip_batches):
+        try:
+            next(data_iterator)
+        except StopIteration:
+            raise RuntimeError(
+                "학습 재개 위치에 도달하기 전에 데이터가 소진되었습니다."
+            ) from None
+
+    total_loss = 0.0
+    total_tokens = initial_tokens
+
+    interval_loss = 0.0
+    interval_tokens = 0
+
+    if device.type == "cuda":
+        torch.cuda.synchronize(device)
+
+    interval_start = perf_counter()
+
+    for optimizer_step in range(start_step, total_steps):
+        # Gradient Accumulation을 위한 Batch 수집
+        batches = list(islice(data_iterator, accumulation_steps))
+
+        if not batches:
+            raise RuntimeError(
+                "계획한 학습 Step을 완료하기 전에 데이터가 소진되었습니다."
+            )
+
+        # 모델 학습 및 파라미터 업데이트
+        loss, token_count = train_step(
+            model=model,
+            batches=batches,
+            optimizer=optimizer,
+            config=config,
+            step=optimizer_step,
+            total_steps=total_steps,
+        )
+
+        total_loss += loss * token_count
+        total_tokens += token_count
+
+        interval_loss += loss * token_count
+        interval_tokens += token_count
+
+        current_step = optimizer_step + 1
+
+        # 지정된 Step마다 학습 상태 기록
+        if (
+            current_step % log_interval == 0
+            or current_step == total_steps
+        ):
+            if device.type == "cuda":
+                torch.cuda.synchronize(device)
+
+            elapsed = perf_counter() - interval_start
+
+            avg_loss = interval_loss / interval_tokens
+            tokens_per_sec = interval_tokens / max(elapsed, 1e-9)
+            lr = optimizer.param_groups[0]["lr"]
+
+            logger.info(
+                "학습 Step: %d/%d | 학습 Loss: %.4f | "
+                "학습률: %.2e | 토큰/초: %.0f | 누적 토큰: %d",
+                current_step,
+                total_steps,
+                avg_loss,
+                lr,
+                tokens_per_sec,
+                total_tokens,
+            )
+
+            # 다음 Logging 구간 초기화
+            interval_loss = 0.0
+            interval_tokens = 0
+            interval_start = perf_counter()
+
+        # 지정된 Step마다 checkpoint 저장
+        if (
+            current_step % config.checkpoint_interval_steps == 0
+            or current_step == total_steps
+        ):
+            checkpoint_path = (
+                Path(config.checkpoint_dir)
+                / f"step_{current_step:08d}.pt"
+            )
+
+            save_checkpoint(
+                model=model,
+                optimizer=optimizer,
+                config=config,
+                global_step=current_step,
+                total_steps=total_steps,
+                total_tokens=total_tokens,
+                path=checkpoint_path,
+            )
+
+            logger.info(
+                "Checkpoint 저장 완료: %s",
+                checkpoint_path,
+            )
+
+    # 이번 실행에서 처리한 토큰 기준 평균 Loss
+    processed_tokens = total_tokens - initial_tokens
+
+    if processed_tokens == 0:
+        raise ValueError("이번 실행에서 처리된 학습 토큰이 없습니다.")
+    
+    return total_loss / processed_tokens
+
+# Validation 데이터에 대한 평균 Loss 계산
+@torch.inference_mode()
+def validate(
+    model: torch.nn.Module,
+    val_loader: DataLoader,
+    config: PretrainConfig,
+) -> float:
+    was_training = model.training
+    model.eval()
+
+    device = next(model.parameters()).device
     total_loss = 0.0
     total_tokens = 0
-    optimizer_step = 0
-    batches = []
 
-    for batch in train_loader:
-        batches.append(batch)
+    try:
+        for batch in val_loader:
+            input_ids = batch["input_ids"].to(device)
+            labels = batch["labels"].to(device)
 
-        if len(batches) < accumulation_steps:
-            continue
+            # 유효 토큰 수 계산
+            token_count = int(
+                (labels[:, 1:] != -100).sum().item()
+            )
 
-        loss, token_count = train_step(
-            model=model,
-            batches=batches,
-            optimizer=optimizer,
-            config=config,
-            step=optimizer_step,
-            total_steps=total_steps,
-        )
+            if token_count == 0:
+                continue
 
-        total_loss += loss * token_count
-        total_tokens += token_count
-        optimizer_step += 1
-        batches.clear()
+            # BF16 Mixed Precision 기반 Forward 및 Loss 계산
+            with torch.autocast(
+                device_type="cuda",
+                dtype=torch.bfloat16,
+                enabled=config.use_bf16,
+            ):
+                logits, _ = model(input_ids, use_cache=False)
+                loss = compute_next_token_loss(logits, labels)
 
-        if optimizer_step >= total_steps:
-            break
+            total_loss += loss.item() * token_count
+            total_tokens += token_count
 
-    # 마지막 남은 Batch 처리
-    if batches and optimizer_step < total_steps:
-        loss, token_count = train_step(
-            model=model,
-            batches=batches,
-            optimizer=optimizer,
-            config=config,
-            step=optimizer_step,
-            total_steps=total_steps,
-        )
+    finally:
+        # Validation 이전 모델 모드 복원
+        model.train(was_training)
 
-        total_loss += loss * token_count
-        total_tokens += token_count
-        optimizer_step += 1
-
-    # 학습 완료 여부 확인
-    if optimizer_step != total_steps:
-        raise RuntimeError(
-            f"계획한 학습 Step을 완료하지 못했습니다. "
-            f"예상: {total_steps}, 실제: {optimizer_step}"
+    if total_tokens == 0:
+        raise ValueError(
+            "Validation 데이터에 유효한 토큰이 없습니다."
         )
 
     return total_loss / total_tokens
-
