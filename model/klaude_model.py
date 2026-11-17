@@ -90,7 +90,7 @@ def apply_rotary_pos_embedding(
 
 
 # hidden_state, head 개수, eps 값을 받아 어텐션을 수행하는 class
-# 마스킹 및 패딩 마스킹 기능 구현
+# causal 마스킹 사용, 패딩 사용시 right 패딩만 가능
 # KV 캐시 기능 구현
 # 입력 : hidden_state, 포지션 임베딩, 어텐션 마스크, KV캐시, use_cache
 # 출력 : hidden_state, KV캐시
@@ -112,6 +112,7 @@ class SelfAttention(nn.Module):
         self, hidden_states: torch.Tensor, position_embeddings: tuple[torch.Tensor, torch.Tensor], attention_mask,
         past_key_value: tuple[torch.Tensor, torch.Tensor] | None = None,
         use_cache: bool = False,
+        is_causal: bool = False,
     ) -> tuple[torch.Tensor, tuple[torch.Tensor, torch.Tensor] | None]:
         input_shape = hidden_states.shape[:-1]
         hidden_shape = (*input_shape, -1, self.head_dim)
@@ -138,7 +139,7 @@ class SelfAttention(nn.Module):
         )
 
         attn_output = nn.functional.scaled_dot_product_attention(
-            query_states, key_states, value_states, scale=self.scaling, attn_mask=attention_mask, is_causal=False
+            query_states, key_states, value_states, scale=self.scaling, attn_mask=attention_mask, is_causal=is_causal
         )
         attn_output = attn_output.transpose(1, 2).contiguous()
 
@@ -169,6 +170,7 @@ class DecoderLayer(nn.Module):
         self, hidden_states: torch.Tensor, position_embeddings: tuple[torch.Tensor, torch.Tensor], attention_mask,
         past_key_value: tuple[torch.Tensor, torch.Tensor] | None = None,
         use_cache: bool = False,
+        is_causal: bool = False
     ) -> tuple[torch.Tensor, tuple[torch.Tensor, torch.Tensor] | None]:
         
         residual = hidden_states
@@ -181,6 +183,7 @@ class DecoderLayer(nn.Module):
             attention_mask=attention_mask,
             past_key_value=past_key_value,
             use_cache=use_cache,
+            is_causal=is_causal,
         )
         hidden_states = residual + hidden_states
 
@@ -196,7 +199,7 @@ class DecoderLayer(nn.Module):
 # 임베딩 > 포지션 임베딩 > 디코더 레이어(32 layer) > 정규화 > lm_head
 # 체크포인팅 기능 제거 (96GB VRAM이면 SLM에서 충분)
 # 파라미터 처음에 알아서 초기화 해줌
-# 어텐션 마스크 및 패딩 마스크 기능 구현
+# 학습시 causal 사용, 패딩 사용시 right 패딩만 가능
 # KV 캐시 사용 가능
 # FP32 파라미터 사용 기준
 #
@@ -291,19 +294,14 @@ class KlaudeGPT(nn.Module):
         if past_key_values is not None:
             past_seq_len = past_key_values[0][0].shape[2]
 
-        kv_seq_len = past_seq_len + seq_len
-
-        attention_mask = torch.ones(
-            (seq_len, kv_seq_len),
-            device=input_ids.device,
-            dtype=torch.bool,
-        ).tril(diagonal=past_seq_len)
-
-        attention_mask = attention_mask[None, None, :, :]
-
-        if not use_cache:
-            padding_mask = input_ids.ne(self.pad_token_id)
-            attention_mask = attention_mask & padding_mask[:, None, None, :]
+        if past_seq_len == 0:
+            attention_mask = None
+            is_causal = True
+        elif seq_len == 1:
+            attention_mask = None
+            is_causal = False
+        else:
+            raise NotImplementedError("캐시가 있을 때는 seq_len=1만 지원")
 
         if position_ids is None:
             position_ids = torch.arange(
@@ -337,6 +335,7 @@ class KlaudeGPT(nn.Module):
                 attention_mask=attention_mask,
                 past_key_value=past_key_value,
                 use_cache=use_cache,
+                is_causal=is_causal,
             )
 
             if use_cache:
