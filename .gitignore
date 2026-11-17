@@ -1,0 +1,39 @@
+# Python 캐시
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# 가상환경
+.venv/
+venv/
+env/
+
+# IDE 설정
+.vscode/
+.idea/
+
+# 환경 변수 및 비밀 정보
+.env
+.env.*
+!.env.example
+
+# 학습 Checkpoint
+/checkpoint/saved/
+/checkpoints/saved/
+*.pt
+*.pth
+*.ckpt
+*.safetensors
+
+# 학습 로그 및 실험 결과
+logs/
+runs/
+wandb/
+*.log
+
+# 임시 파일
+*.tmp
+
+# 운영체제 파일
+.DS_Store
+Thumbs.db
