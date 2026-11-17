@@ -1,3 +1,4 @@
+import os
 from configs import PretrainDatasetConfig, TokenizerConfig
 from datasets import load_dataset
 from tokenizers import Tokenizer, AddedToken
@@ -8,11 +9,13 @@ from tokenizers.decoders import ByteLevel as ByteLevelDecoder
 from tokenizers.trainers import BpeTrainer
 
 
-def new_tokenizer() -> Tokenizer:
-    tokenizer_config = TokenizerConfig()
+def new_tokenizer(
+    tokenizer_config: TokenizerConfig,
+    dataset_config: PretrainDatasetConfig
+) -> Tokenizer:
     tokenizer = Tokenizer(BPE())
-    tokenizer.pre_tokenizer = Sequence([ByteLevel(add_prefix_space=False), Digits(individual_digits=True)])
-    tokenizer.post_process = ByteLevelProcessor(train_offsets=False)
+    tokenizer.pre_tokenizer = Sequence([Digits(individual_digits=True), ByteLevel(add_prefix_space=False)])
+    tokenizer.post_processor = ByteLevelProcessor(trim_offsets=False)
     tokenizer.decoder = ByteLevelDecoder()
 
     special_tokens = [
@@ -32,9 +35,13 @@ def new_tokenizer() -> Tokenizer:
     )
 
     def batch_iterator(batch_size=1000):
-        dataset_config = PretrainDatasetConfig()
-        text_dataset = load_dataset(dataset_config.dataset_name, name=dataset_config.subset, split="train")
-        for batch in text_dataset.iter(batch_size):
+        dataset = load_dataset(
+            dataset_config.dataset_name,
+            name=dataset_config.subset,
+            split="train",
+            streaming=True,
+        )
+        for batch in dataset.iter(batch_size):
             yield batch[dataset_config.text_column]
 
     tokenizer.train_from_iterator(batch_iterator(), trainer=trainer)
@@ -42,8 +49,21 @@ def new_tokenizer() -> Tokenizer:
     tokenizer.save(tokenizer_config.tokenizer_path)
     return tokenizer
 
+def load_tokenizer(
+    tokenizer_config: TokenizerConfig,
+    dataset_config: PretrainDatasetConfig
+) -> Tokenizer:
+    path = tokenizer_config.tokenizer_path
+    if os.path.isfile(path):
+        return Tokenizer.from_file(path)
+    else:
+        return new_tokenizer(tokenizer_config, dataset_config)
+    
 # test
 if __name__ == "__main__":
-    tokenizer = new_tokenizer()
+    tokenizer_config = TokenizerConfig()
+    dataset_config = PretrainDatasetConfig()
+
+    tokenizer = load_tokenizer(tokenizer_config, dataset_config)
     tokens = tokenizer.encode("hello world")
     print(tokens.tokens)
