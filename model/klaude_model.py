@@ -197,7 +197,7 @@ class DecoderLayer(nn.Module):
 
 
 # input_ids 받아서 최종적으로 logits을 출력하는 클래스
-# 임베딩 > 포지션 임베딩 > 디코더 레이어(32 layer) > 정규화 > lm_head
+# 임베딩 > 포지션 임베딩 > 디코더 레이어(21 layer) > 정규화 > lm_head
 # 체크포인팅 기능 제거 (96GB VRAM이면 SLM에서 충분)
 # 파라미터 처음에 알아서 초기화 해줌
 # 학습시 causal 사용, 패딩 사용시 right 패딩만 가능
