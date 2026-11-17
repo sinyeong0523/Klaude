@@ -1,5 +1,6 @@
 import torch
 from torch import nn
+import math
 
 
 
@@ -265,6 +266,10 @@ class KlaudeGPT(nn.Module):
 
         # Initialize weights
         self.apply(self._init_weights)
+        residual_std = 0.02 / math.sqrt(2 * num_hidden_layers)
+        for name, p in self.named_parameters():
+            if name.endswith("o_proj.weight") or name.endswith("down_proj.weight"):
+                nn.init.normal_(p, mean=0.0, std=residual_std)
 
     @torch.no_grad()
     def _init_weights(self, module):
