@@ -27,9 +27,11 @@ def new_tokenizer(
         ]
     ]
 
+    spare_tokens = [AddedToken(f"[UNUSED_{i}]", special=True, normalized=False) for i in range(100)]
+
     trainer = BpeTrainer(
         vocab_size=tokenizer_config.vocab_size,
-        special_tokens=special_tokens,
+        special_tokens=special_tokens+spare_tokens,
         initial_alphabet=ByteLevel.alphabet(),
         show_progress=True,
     )
