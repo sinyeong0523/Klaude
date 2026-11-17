@@ -58,3 +58,10 @@ class PretrainConfig:
     warmup_ratio: float = 0.01
     decay_ratio: float = 0.20
     min_lr: float = 0.0
+
+    # Logging 설정
+    log_interval_steps: int = 100
+
+    # Checkpoint 설정
+    checkpoint_interval_steps: int = 1000
+    checkpoint_dir: str = "checkpoints/saved"
