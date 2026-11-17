@@ -31,18 +31,30 @@ class ModelConfig:
 
 @dataclass
 class PretrainConfig:
-    valid_data_size: int = 10000
-    min_length: int = 100
-    max_length: int = 1024
-    train_batch_size: int = 96
-    eval_batch_size: int = 192
-    gradient_accumulation_steps: int = 4
-    gradient_checkpointing: bool = True
-    learning_rate: float = 2e-4
-    min_lr: float = 1e-6
-    warmup_steps: int = 1000
+    # 데이터 및 학습 설정
+    max_seq_len: int = 2048
+    num_epochs: int = 1
+
+    # Batch Size 및 Gradient Accumulation
+    train_batch_size: int | None = None
+    eval_batch_size: int | None = None
+    gradient_accumulation_steps: int | None = None
+
+    # GPU 메모리 및 실행 최적화
+    use_bf16: bool = True
+    gradient_checkpointing: bool = False
+    use_torch_compile: bool = False
+
+    # Optimizer 설정
+    optimizer: str = "adamw"
+    learning_rate: float = 3e-3
     adam_betas: tuple[float, float] = (0.9, 0.95)
+    adam_eps: float = 1e-8
     weight_decay: float = 0.01
     max_grad_norm: float = 1.0
-    num_memory_test_steps: int = 50
-    seed: int = 42
+
+    # Learning Rate Scheduler 설정
+    lr_scheduler: str = "wsd"
+    warmup_ratio: float = 0.01
+    decay_ratio: float = 0.20
+    min_lr: float = 0.0
