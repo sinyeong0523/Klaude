@@ -4,7 +4,7 @@ from torch import nn
 
 
 # hidden_states 받아서 정규화 하는 class 
-# 파라미터를 fp32로 통일하여 형변환 코드 생략 
+# autocast bf16 지원 
 # 입력 : hidden_states
 # 출력 : hidden_states (정규화 된)
 class RMSNorm(nn.Module):
@@ -14,9 +14,11 @@ class RMSNorm(nn.Module):
         self.variance_epsilon = eps
 
     def forward(self, hidden_states: torch.Tensor) -> torch.Tensor:
+        input_dtype = hidden_states.dtype
+        hidden_states = hidden_states.float()
         variance = hidden_states.pow(2).mean(-1, keepdim=True)
         hidden_states = hidden_states * torch.rsqrt(variance + self.variance_epsilon)
-        return self.weight * hidden_states
+        return (self.weight * hidden_states).to(input_dtype)
 
 
 # SiLU를 통해 비선형성을 부여하는 Feed Forward class
@@ -80,8 +82,8 @@ def rotate_half(x: torch.Tensor) -> torch.Tensor:
 def apply_rotary_pos_embedding(
     query: torch.Tensor, key: torch.Tensor, cos: torch.Tensor, sin: torch.Tensor, unsqueeze_dim: int = 1
 ) -> tuple[torch.Tensor, torch.Tensor]:
-    cos = cos.unsqueeze(unsqueeze_dim)
-    sin = sin.unsqueeze(unsqueeze_dim)
+    cos = cos.unsqueeze(unsqueeze_dim).to(query.dtype)
+    sin = sin.unsqueeze(unsqueeze_dim).to(query.dtype)
     query_embed = (query * cos) + (rotate_half(query) * sin)
     key_embed = (key * cos) + (rotate_half(key) * sin)
     return query_embed, key_embed
