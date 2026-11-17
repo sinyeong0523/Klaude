@@ -60,8 +60,8 @@ class PretrainConfig:
     min_lr: float = 0.0
 
     # Logging 설정
-    log_interval_steps: int = 100
+    log_interval_steps: int = 25
 
     # Checkpoint 설정
-    checkpoint_interval_steps: int = 1000
+    checkpoint_interval_steps: int = 300
     checkpoint_dir: str = "checkpoints/saved"
