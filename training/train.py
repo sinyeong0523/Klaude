@@ -100,18 +100,28 @@ def compute_next_token_loss(
 
 # 여러 Batch의 Gradient를 누적하여 모델 파라미터 업데이트
 def train_step(
-        model: torch.nn.Module,
-        batches: list[dict[str, torch.Tensor]],
-        optimizer: torch.optim.Optimizer,
-        config: PretrainConfig,
-        step: int,
-        total_steps: int,
-) -> torch.Tensor:
+    model: torch.nn.Module,
+    batches: list[dict[str, torch.Tensor]],
+    optimizer: torch.optim.Optimizer,
+    config: PretrainConfig,
+    step: int,
+    total_steps: int,
+) -> tuple[float, int]:
     if not batches:
         raise ValueError("학습할 배치가 없습니다.")
-    
+
     model.train()
     device = next(model.parameters()).device
+
+    # Batch별 유효 토큰 수 계산
+    token_counts = [
+        int((batch["labels"][:, 1:] != -100).sum().item())
+        for batch in batches
+    ]
+    total_tokens = sum(token_counts)
+
+    if total_tokens == 0:
+        raise ValueError("Loss 계산에 사용할 유효 토큰이 없습니다.")
 
     # Learning Rate 설정
     lr = get_learning_rate(step, total_steps, config)
@@ -124,15 +134,25 @@ def train_step(
     total_loss = torch.zeros((), device=device)
 
     # Batch별 Forward 및 Backward
-    for batch in batches:
+    for batch, token_count in zip(batches, token_counts):
+        if token_count == 0:
+            continue
+
         input_ids = batch["input_ids"].to(device)
         labels = batch["labels"].to(device)
 
-        logits, _ = model(input_ids, use_cache=False)
-        loss = compute_next_token_loss(logits, labels)
+        # BF16 Mixed Precision 기반 Forward 및 Loss 계산
+        with torch.autocast(
+            device_type="cuda",
+            dtype=torch.bfloat16,
+            enabled=config.use_bf16,
+        ):
+            logits, _ = model(input_ids, use_cache=False)
+            loss = compute_next_token_loss(logits, labels)
 
-        (loss / len(batches)).backward()
-        total_loss += loss.detach()
+        # 유효 토큰 수를 고려한 Gradient 누적
+        (loss * token_count / total_tokens).backward()
+        total_loss += loss.detach() * token_count
 
     # 누적 Gradient Clipping
     torch.nn.utils.clip_grad_norm_(
@@ -144,23 +164,30 @@ def train_step(
     # 파라미터 업데이트
     optimizer.step()
 
-    return (total_loss / len(batches)).item()
+    return (total_loss / total_tokens).item(), total_tokens
 
 # DataLoader를 순회하며 Gradient Accumulation 기반 한 Epoch 학습
 def train_one_epoch(
-        model: torch.nn.Module,
-        train_loader: DataLoader,
-        optimizer: torch.optim.Optimizer,
-        config: PretrainConfig,
-        total_steps: int,
+    model: torch.nn.Module,
+    train_loader: DataLoader,
+    optimizer: torch.optim.Optimizer,
+    config: PretrainConfig,
+    total_steps: int,
 ) -> float:
     accumulation_steps = config.gradient_accumulation_steps
 
-    if accumulation_steps is None or accumulation_steps < 1:
-        raise ValueError("Gradient Accumulation Step은 1 이상의 정수여야 합니다.")
+    if type(accumulation_steps) is not int or accumulation_steps < 1:
+        raise ValueError(
+            "Gradient Accumulation Step은 1 이상의 정수여야 합니다."
+        )
+
+    if type(total_steps) is not int or total_steps < 2:
+        raise ValueError(
+            "현재 WSD 설정에서는 전체 학습 Step이 2 이상이어야 합니다."
+        )
 
     total_loss = 0.0
-    num_batches = 0
+    total_tokens = 0
     optimizer_step = 0
     batches = []
 
@@ -170,7 +197,7 @@ def train_one_epoch(
         if len(batches) < accumulation_steps:
             continue
 
-        loss = train_step(
+        loss, token_count = train_step(
             model=model,
             batches=batches,
             optimizer=optimizer,
@@ -179,8 +206,8 @@ def train_one_epoch(
             total_steps=total_steps,
         )
 
-        total_loss += loss * len(batches)
-        num_batches += len(batches)
+        total_loss += loss * token_count
+        total_tokens += token_count
         optimizer_step += 1
         batches.clear()
 
@@ -189,7 +216,7 @@ def train_one_epoch(
 
     # 마지막 남은 Batch 처리
     if batches and optimizer_step < total_steps:
-        loss = train_step(
+        loss, token_count = train_step(
             model=model,
             batches=batches,
             optimizer=optimizer,
@@ -198,11 +225,16 @@ def train_one_epoch(
             total_steps=total_steps,
         )
 
-        total_loss += loss * len(batches)
-        num_batches += len(batches)
+        total_loss += loss * token_count
+        total_tokens += token_count
+        optimizer_step += 1
 
-    if num_batches == 0:
-        raise ValueError("처리된 학습 배치가 없습니다.")
+    # 학습 완료 여부 확인
+    if optimizer_step != total_steps:
+        raise RuntimeError(
+            f"계획한 학습 Step을 완료하지 못했습니다. "
+            f"예상: {total_steps}, 실제: {optimizer_step}"
+        )
 
-    return total_loss / num_batches
+    return total_loss / total_tokens
 

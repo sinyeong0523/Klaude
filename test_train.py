@@ -17,20 +17,26 @@ from training.train import (
 def main() -> None:
     torch.manual_seed(42)
 
+    # 실행 장치 및 BF16 지원 여부 확인
+    device = torch.device(
+        "cuda" if torch.cuda.is_available() else "cpu"
+    )
+
+    use_bf16 = (
+        device.type == "cuda"
+        and torch.cuda.is_bf16_supported()
+    )
+
     # 테스트용 학습 설정
     config = PretrainConfig(
         max_seq_len=16,
         train_batch_size=2,
         eval_batch_size=2,
         gradient_accumulation_steps=4,
-        use_bf16=False,
+        use_bf16=use_bf16,
     )
 
     validate_config(config)
-
-    device = torch.device(
-        "cuda" if torch.cuda.is_available() else "cpu"
-    )
 
     # 작은 KlaudeGPT 모델 생성
     model = KlaudeGPT(
@@ -51,7 +57,7 @@ def main() -> None:
             "input_ids": tokens.clone(),
             "labels": tokens.clone(),
         }
-        for _ in range(40)
+        for _ in range(42)
     ]
 
     train_loader = DataLoader(
@@ -61,6 +67,7 @@ def main() -> None:
     )
 
     optimizer = create_optimizer(model, config)
+
     total_steps = math.ceil(
         len(train_loader) / config.gradient_accumulation_steps
     )
@@ -124,13 +131,47 @@ def main() -> None:
     stable_lr = get_learning_rate(10, 1000, config)
     final_lr = get_learning_rate(999, 1000, config)
 
-    assert math.isfinite(train_loss)
-    assert parameters_updated
-    assert gradients_created
+    # 실제 Optimizer 업데이트 횟수 검증
+    actual_steps = {
+        int(state["step"].item())
+        for state in optimizer.state.values()
+        if "step" in state
+    }
+
+    assert actual_steps == {total_steps}, (
+        f"Optimizer Step 불일치: {actual_steps}"
+    )
+
+    # FP32 모델 파라미터 유지 확인
+    parameter_fp32 = all(
+        param.dtype == torch.float32
+        for param in model.parameters()
+    )
+
+    assert parameter_fp32, "모델 파라미터가 FP32가 아닙니다."
+
+    # Gradient dtype 확인
+    gradient_fp32 = all(
+        param.grad is None or param.grad.dtype == torch.float32
+        for param in model.parameters()
+    )
+
+    assert gradient_fp32, "Gradient dtype이 FP32가 아닙니다."
+
+    # Loss 및 학습 결과 검증
+    assert math.isfinite(loss_before), "학습 전 Loss가 유한하지 않습니다."
+    assert math.isfinite(train_loss), "학습 중 Loss가 유한하지 않습니다."
+    assert math.isfinite(loss_after), "학습 후 Loss가 유한하지 않습니다."
+
+    assert parameters_updated, "모델 파라미터가 변경되지 않았습니다."
+    assert gradients_created, "Gradient가 생성되지 않았습니다."
+
+    # WSD Scheduler 결과 검증
     assert warmup_lr < stable_lr
     assert math.isclose(stable_lr, config.learning_rate)
     assert math.isclose(final_lr, config.min_lr, abs_tol=1e-10)
 
+    # 테스트 결과 출력
     print(f"실행 장치: {device}")
     print(f"학습 Step 수: {total_steps}")
     print(f"학습 전 Loss: {loss_before:.4f}")
@@ -138,8 +179,12 @@ def main() -> None:
     print(f"학습 후 Loss: {loss_after:.4f}")
     print(f"Gradient 생성: {gradients_created}")
     print(f"파라미터 업데이트: {parameters_updated}")
-    print("기본 학습 루프 검증 완료")
-
+    print(f"BF16 사용 설정: {config.use_bf16}")
+    print(f"예상 Optimizer Step: {total_steps}")
+    print(f"실제 Optimizer Step: {actual_steps}")
+    print(f"모델 파라미터 FP32 유지: {parameter_fp32}")
+    print(f"Gradient FP32 유지: {gradient_fp32}")
+    print("5단계 학습 최적화 통합 테스트 완료")
 
 if __name__ == "__main__":
     main()
