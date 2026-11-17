@@ -1,4 +1,3 @@
-
 import torch
 import torch.nn.functional as F
 
@@ -99,17 +98,20 @@ def compute_next_token_loss(
         ignore_index=-100,
     )
 
-# 단일 Batch에 대한 모델 학습 및 파라미터 업데이트
+# 여러 Batch의 Gradient를 누적하여 모델 파라미터 업데이트
 def train_step(
         model: torch.nn.Module,
-        input_ids: torch.Tensor,
-        labels: torch.Tensor,
+        batches: list[dict[str, torch.Tensor]],
         optimizer: torch.optim.Optimizer,
         config: PretrainConfig,
         step: int,
         total_steps: int,
 ) -> torch.Tensor:
+    if not batches:
+        raise ValueError("학습할 배치가 없습니다.")
+    
     model.train()
+    device = next(model.parameters()).device
 
     # Learning Rate 설정
     lr = get_learning_rate(step, total_steps, config)
@@ -119,14 +121,20 @@ def train_step(
     # Gradient 초기화
     optimizer.zero_grad(set_to_none=True)
 
-    # Forward 및 Loss 계산
-    logits, _ = model(input_ids, use_cache=False)
-    loss = compute_next_token_loss(logits, labels)
+    total_loss = torch.zeros((), device=device)
 
-    # Backward
-    loss.backward()
+    # Batch별 Forward 및 Backward
+    for batch in batches:
+        input_ids = batch["input_ids"].to(device)
+        labels = batch["labels"].to(device)
 
-    # Gradient Clipping
+        logits, _ = model(input_ids, use_cache=False)
+        loss = compute_next_token_loss(logits, labels)
+
+        (loss / len(batches)).backward()
+        total_loss += loss.detach()
+
+    # 누적 Gradient Clipping
     torch.nn.utils.clip_grad_norm_(
         model.parameters(),
         max_norm=config.max_grad_norm,
@@ -136,9 +144,9 @@ def train_step(
     # 파라미터 업데이트
     optimizer.step()
 
-    return loss.detach()
+    return (total_loss / len(batches)).item()
 
-# DataLoader를 순회하며 한 Epoch 학습
+# DataLoader를 순회하며 Gradient Accumulation 기반 한 Epoch 학습
 def train_one_epoch(
         model: torch.nn.Module,
         train_loader: DataLoader,
@@ -146,30 +154,55 @@ def train_one_epoch(
         config: PretrainConfig,
         total_steps: int,
 ) -> float:
-    device = next(model.parameters()).device
+    accumulation_steps = config.gradient_accumulation_steps
+
+    if accumulation_steps is None or accumulation_steps < 1:
+        raise ValueError("Gradient Accumulation Step은 1 이상의 정수여야 합니다.")
+
     total_loss = 0.0
     num_batches = 0
+    optimizer_step = 0
+    batches = []
 
-    for step, batch in enumerate(train_loader):
-        if step >= total_steps:
-            break
+    for batch in train_loader:
+        batches.append(batch)
 
-        input_ids = batch["input_ids"].to(device)
-        labels = batch["labels"].to(device) 
+        if len(batches) < accumulation_steps:
+            continue
 
         loss = train_step(
             model=model,
-            input_ids=input_ids,
-            labels=labels,
+            batches=batches,
             optimizer=optimizer,
             config=config,
-            step=step,
+            step=optimizer_step,
             total_steps=total_steps,
         )
-        total_loss += loss.item()
-        num_batches += 1
+
+        total_loss += loss * len(batches)
+        num_batches += len(batches)
+        optimizer_step += 1
+        batches.clear()
+
+        if optimizer_step >= total_steps:
+            break
+
+    # 마지막 남은 Batch 처리
+    if batches and optimizer_step < total_steps:
+        loss = train_step(
+            model=model,
+            batches=batches,
+            optimizer=optimizer,
+            config=config,
+            step=optimizer_step,
+            total_steps=total_steps,
+        )
+
+        total_loss += loss * len(batches)
+        num_batches += len(batches)
 
     if num_batches == 0:
         raise ValueError("처리된 학습 배치가 없습니다.")
 
     return total_loss / num_batches
+

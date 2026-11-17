@@ -22,7 +22,7 @@ def main() -> None:
         max_seq_len=16,
         train_batch_size=2,
         eval_batch_size=2,
-        gradient_accumulation_steps=1,
+        gradient_accumulation_steps=4,
         use_bf16=False,
     )
 
@@ -61,7 +61,9 @@ def main() -> None:
     )
 
     optimizer = create_optimizer(model, config)
-    total_steps = len(train_loader)
+    total_steps = math.ceil(
+        len(train_loader) / config.gradient_accumulation_steps
+    )
 
     # 학습 전 Loss 및 파라미터 저장
     model.eval()
