@@ -25,7 +25,7 @@ class ModelConfig:
     hidden_size: int = 1024
     intermediate_size: int = 2816
     num_attention_heads: int = 16
-    num_hidden_layers: int = 32
+    num_hidden_layers: int = 21
     rms_norm_eps: float = 1e-6
 
 
