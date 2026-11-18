@@ -6,8 +6,6 @@ import torch
 
 from configs import PretrainConfig
 
-
-# 모델과 Optimizer의 학습 상태를 Checkpoint로 저장
 def save_checkpoint(
     model: torch.nn.Module,
     optimizer: torch.optim.Optimizer,
@@ -32,13 +30,11 @@ def save_checkpoint(
         "config": asdict(config),
     }
 
-    # 저장 중 오류가 발생해도 기존 파일을 보호하도록 임시 파일 사용
     temp_path = path.with_name(path.name + ".tmp")
 
     torch.save(checkpoint, temp_path)
     os.replace(temp_path, path)
 
-# Checkpoint에서 모델, Optimizer 및 학습 진행 상태 복원
 def load_checkpoint(
     model: torch.nn.Module,
     optimizer: torch.optim.Optimizer,
@@ -58,7 +54,6 @@ def load_checkpoint(
         weights_only=True,
     )
 
-    # 학습 재개에 필요한 설정값 일치 여부 확인
     config_fields = (
         "max_seq_len",
         "train_batch_size",
@@ -83,7 +78,6 @@ def load_checkpoint(
                 f"Checkpoint와 현재 학습 설정이 다릅니다: {name}"
             )
 
-    # 저장된 학습 진행 상태 확인
     global_step = checkpoint["global_step"]
     total_steps = checkpoint["total_steps"]
     total_tokens = checkpoint["total_tokens"]
@@ -94,7 +88,6 @@ def load_checkpoint(
     if total_tokens < 0:
         raise ValueError("Checkpoint의 누적 토큰 수가 올바르지 않습니다.")
 
-    # 모델 및 Optimizer 상태 복원
     model.load_state_dict(checkpoint["model_state_dict"])
     optimizer.load_state_dict(checkpoint["optimizer_state_dict"])
 

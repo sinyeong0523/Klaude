@@ -1,9 +1,5 @@
 from dataclasses import dataclass
 
-
-### 임시 값들
-
-
 @dataclass
 class PretrainDatasetConfig:
     dataset_name: str = "HuggingFaceFW/fineweb-edu"
@@ -31,21 +27,17 @@ class ModelConfig:
 
 @dataclass
 class PretrainConfig:
-    # 데이터 및 학습 설정
     max_seq_len: int = 2048
     num_epochs: int = 1
 
-    # Batch Size 및 Gradient Accumulation
     train_batch_size: int | None = None
     eval_batch_size: int | None = None
     gradient_accumulation_steps: int | None = None
 
-    # GPU 메모리 및 실행 최적화
     use_bf16: bool = True
     gradient_checkpointing: bool = False
     use_torch_compile: bool = False
 
-    # Optimizer 설정
     optimizer: str = "adamw"
     learning_rate: float = 3e-3
     adam_betas: tuple[float, float] = (0.9, 0.95)
@@ -53,15 +45,12 @@ class PretrainConfig:
     weight_decay: float = 0.01
     max_grad_norm: float = 1.0
 
-    # Learning Rate Scheduler 설정
     lr_scheduler: str = "wsd"
     warmup_ratio: float = 0.01
     decay_ratio: float = 0.20
     min_lr: float = 0.0
 
-    # Logging 설정
     log_interval_steps: int = 25
 
-    # Checkpoint 설정
     checkpoint_interval_steps: int = 300
     checkpoint_dir: str = "checkpoints/saved"
