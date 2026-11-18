@@ -30,9 +30,9 @@ class PretrainConfig:
     max_seq_len: int = 2048
     num_epochs: int = 1
 
-    train_batch_size: int | None = None
-    eval_batch_size: int | None = None
-    gradient_accumulation_steps: int | None = None
+    train_batch_size: int = 4
+    eval_batch_size: int = 8
+    gradient_accumulation_steps: int = 4
 
     use_bf16: bool = True
     gradient_checkpointing: bool = False
@@ -50,7 +50,7 @@ class PretrainConfig:
     decay_ratio: float = 0.20
     min_lr: float = 0.0
 
-    log_interval_steps: int = 25
+    log_interval_steps: int = 90
 
-    checkpoint_interval_steps: int = 300
+    checkpoint_interval_steps: int = 900
     checkpoint_dir: str = "checkpoints/saved"
