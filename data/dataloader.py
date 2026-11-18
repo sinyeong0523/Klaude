@@ -55,7 +55,7 @@ def process_data(batch, tokenizer, bos_token_id, eos_token_id, data_config, pret
 #         outputs["length"].append(len(chunk) - 1)
 #     return outputs
 
-# paddindg 추가 방법을 긴거 기준 맞추고 동적으로 넣음
+# padding 추가 방법을 긴거 기준 맞추고 동적으로 넣음
 # 비효율적인 것 같아서 추후에 재작성 예정
 def collater(batch, pad_token_id: int, label_pad_id: int = -100):
     max_len = max(item["length"] for item in batch)
