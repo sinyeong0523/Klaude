@@ -14,8 +14,7 @@ def new_tokenizer(
     dataset_config: PretrainDatasetConfig
 ) -> Tokenizer:
     tokenizer = Tokenizer(BPE())
-    tokenizer.pre_tokenizer = Sequence([Digits(individual_digits=True), ByteLevel(add_prefix_space=False)])
-    tokenizer.post_processor = ByteLevelProcessor(trim_offsets=False)
+    tokenizer.pre_tokenizer = Sequence([Digits(individual_digits=False), ByteLevel(add_prefix_space=False)])
     tokenizer.decoder = ByteLevelDecoder()
 
     special_tokens = [
@@ -27,7 +26,7 @@ def new_tokenizer(
         ]
     ]
 
-    spare_tokens = [AddedToken(f"[UNUSED_{i}]", special=True, normalized=False) for i in range(100)]
+    spare_tokens = [AddedToken(f"[UNUSED_{i}]", special=True, normalized=False) for i in range(20)]
 
     trainer = BpeTrainer(
         vocab_size=tokenizer_config.vocab_size,
@@ -36,14 +35,11 @@ def new_tokenizer(
         show_progress=True,
     )
 
-    def batch_iterator(batch_size=1000):
-        dataset = load_dataset(
-            dataset_config.dataset_name,
-            name=dataset_config.subset,
-            split="train",
-            streaming=True,
-        )
-        for batch in dataset.iter(batch_size):
+    def batch_iterator(batch_size=5000):
+        fw = load_dataset("parquet",
+            data_files="/data/fineweb-edu/sample/10BT/*.parquet",
+            split="train", streaming=True)
+        for batch in fw.iter(batch_size):
             yield batch[dataset_config.text_column]
 
     tokenizer.train_from_iterator(batch_iterator(), trainer=trainer)
