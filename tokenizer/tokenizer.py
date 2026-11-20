@@ -1,4 +1,10 @@
 import os
+import sys
+from pathlib import Path
+
+CWD = Path.cwd()
+if str(CWD) not in sys.path:
+    sys.path.insert(0, str(CWD))
 from configs import PretrainDatasetConfig, TokenizerConfig
 from datasets import load_dataset
 from tokenizers import Tokenizer, AddedToken
@@ -65,3 +71,4 @@ if __name__ == "__main__":
     tokenizer = load_tokenizer(tokenizer_config, dataset_config)
     tokens = tokenizer.encode("hello world")
     print(tokens.tokens)
+    print(tokenizer.decode(tokens.ids))
