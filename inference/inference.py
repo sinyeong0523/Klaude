@@ -11,6 +11,7 @@ from tokenizers import Tokenizer
 from configs import ModelConfig, PretrainConfig, TokenizerConfig
 from model.klaude_model import KlaudeGPT
 
+# **TODO** : 일부 인자 configs.py로 이동, CLI arg default 값 조정(에러 발생 최소화)
 
 def set_seed(seed: int) -> None:
     """동일한 프롬프트와 시드에서 항상 같은 생성 결과를 재현하기 위해 모든 난수 생성기를 고정합니다."""
