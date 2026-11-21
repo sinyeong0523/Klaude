@@ -22,7 +22,7 @@ from data.dataloader import new_dataloaders
 from model.klaude_model import KlaudeGPT
 
 from pathlib import Path
-from checkpoints.checkpoint import save_checkpoint
+from checkpoints.checkpoint import save_checkpoint, load_checkpoint
 
 logger = logging.getLogger(__name__)
 
@@ -450,6 +450,34 @@ if __name__ == "__main__":
 
     if test_steps is not None:
         total_steps = min(total_steps, test_steps)
+    
+    resume_checkpoint = None
+
+    start_step = 0
+    initial_tokens = 0
+
+    if resume_checkpoint is not None:
+        start_step, saved_total_steps, initial_tokens = load_checkpoint(
+            model=model,
+            optimizer=optimizer,
+            config=config,
+            path=resume_checkpoint,
+        )
+
+        if saved_total_steps != total_steps:
+            raise ValueError(
+                "Checkpoint와 현재 전체 학습 Step이 다릅니다."
+            )
+
+        if start_step >= total_steps:
+            raise ValueError("이미 학습이 완료된 Checkpoint입니다.")
+
+        logger.info(
+            "Checkpoint 복원 완료 | Step: %d/%d | 누적 토큰: %d",
+            start_step,
+            total_steps,
+            initial_tokens,
+        )
 
     logger.info(
         "학습 시작 | Seed: %d | Total Steps: %d",
@@ -463,6 +491,8 @@ if __name__ == "__main__":
         optimizer=optimizer,
         config=config,
         total_steps=total_steps,
+        start_step=start_step,
+        initial_tokens=initial_tokens,
     )
 
     logger.info("학습 완료 | Train Loss: %.4f", train_loss)
