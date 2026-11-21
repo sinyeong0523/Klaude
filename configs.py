@@ -27,6 +27,10 @@ class ModelConfig:
 
 @dataclass
 class PretrainConfig:
+    seed: int = 42
+    valid_ratio: float = 0.01
+    num_workers: int = 4
+    
     max_seq_len: int = 2048
     num_epochs: int = 1
 

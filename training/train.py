@@ -5,6 +5,9 @@ from time import perf_counter
 import torch
 import torch.nn.functional as F
 
+import random
+import numpy as np
+
 from configs import PretrainConfig
 from torch.utils.data import DataLoader
 
@@ -13,6 +16,26 @@ from checkpoints.checkpoint import save_checkpoint
 
 logger = logging.getLogger(__name__)
 
+def set_seed(seed: int) -> None:
+    random.seed(seed)
+    np.random.seed(seed)
+    torch.manual_seed(seed)
+    torch.cuda.manual_seed_all(seed)
+
+def setup_logging(log_path: str = "runs/pretrain.log") -> None:
+    path = Path(log_path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s | %(levelname)s | %(message)s",
+        handlers=[
+            logging.StreamHandler(),
+            logging.FileHandler(path, encoding="utf-8"),
+        ],
+        force=True,
+    )
+    
 def validate_config(config: PretrainConfig) -> None:
     batch_fields = (
         "train_batch_size",

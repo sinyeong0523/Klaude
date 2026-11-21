@@ -5,7 +5,7 @@ from torch.utils.data import DataLoader
 from datasets import load_dataset
 from tokenizers import Tokenizer
 
-from tokenizer.configs import PretrainDatasetConfig, TokenizerConfig, PretrainConfig
+from configs import PretrainDatasetConfig, TokenizerConfig, PretrainConfig
 
 
 def process_data(batch, tokenizer, bos_token_id, eos_token_id, data_config, pretrain_config):
@@ -19,9 +19,6 @@ def process_data(batch, tokenizer, bos_token_id, eos_token_id, data_config, pret
         input_ids = token_ids[:-1]
         label_ids = token_ids[1:]
         length = len(input_ids)
-
-        if length < pretrain_config.min_seq_len:
-            continue
 
         outputs["input_ids"].append(input_ids)
         outputs["label_ids"].append(label_ids)
