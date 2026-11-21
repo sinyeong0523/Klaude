@@ -1,4 +1,4 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 @dataclass
 class PretrainDatasetConfig:
@@ -60,3 +60,23 @@ class PretrainConfig:
 
     checkpoint_interval_steps: int = 900
     checkpoint_dir: str = "checkpoints/saved"
+
+@dataclass
+class InferenceConfig:
+    # CLI argparser default values / 실 작동용 bash file도 만들 예정
+    checkpoint: str = "auto"
+    prompt: str = "The history of artificial intelligence began in"
+    prompt_file: str = ""
+    output_file: str = "runs/generated_outputs.jsonl"
+    use_chat_template: bool = False
+    system_prompt: str = "You are a helpful assistant."
+    start_token: str = "[UNUSED_0]"
+    end_token: str = "[UNUSED_1]"
+    max_new_tokens: int = 256
+    temperature: float = 0.7
+    top_k: int = 50
+    top_p: float = 0.9
+    repetition_penalty: float = 1.1
+    extra_stop_tokens: list[str] = field(default_factory=list)
+    seed: int = 42
+
