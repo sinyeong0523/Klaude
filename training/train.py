@@ -331,6 +331,17 @@ def train_one_epoch(
                 checkpoint_path,
             )
 
+            checkpoint_files = sorted(
+                Path(config.checkpoint_dir).glob("step_*.pt")
+            )
+
+            for old_checkpoint in checkpoint_files[:-3]:
+                old_checkpoint.unlink()
+                logger.info(
+                    "이전 Checkpoint 삭제: %s",
+                    old_checkpoint,
+                )
+
     processed_tokens = total_tokens - initial_tokens
 
     if processed_tokens == 0:
