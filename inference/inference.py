@@ -572,6 +572,8 @@ if __name__ == "__main__":
     )
 
     if prompt_file_path is not None and prompt_file_path.is_file():
+        if inference_config.prompt != InferenceConfig.prompt:
+            print("[Info] --prompt_file designated / ignore --prompt arg.")
         prompts = load_prompts_from_file(inference_config=inference_config)
     else:
         if prompt_file_path is not None:

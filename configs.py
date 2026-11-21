@@ -1,3 +1,4 @@
+import math
 from dataclasses import dataclass, field
 
 @dataclass
@@ -80,3 +81,12 @@ class InferenceConfig:
     extra_stop_tokens: list[str] = field(default_factory=list)
     seed: int = 42
 
+    def __post_init__(self):
+        if not (0 <= self.seed <= 2**32 - 1):
+            raise ValueError("seed should be in range 0 - 4294967295(2**32 - 1) integer.")
+        if not math.isfinite(self.temperature):
+            raise ValueError("temperature should be a finite real number (not nan/inf).")
+        if not math.isfinite(self.repetition_penalty) or self.repetition_penalty <= 0.0:
+            raise ValueError("repetition_penalty should be a positive finite real number.")
+        if not self.checkpoint.strip():
+            raise ValueError("checkpoint path empty. ('auto' or valid .pt path required).")
