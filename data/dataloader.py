@@ -164,7 +164,6 @@ def new_dataloaders(
     tokenizer_config: TokenizerConfig,
     pretrain_config: PretrainConfig,
 ):
-    # Tokenizer 확인
     tokenizer = Tokenizer.from_file(tokenizer_config.tokenizer_path)
     vocab_size = tokenizer.get_vocab_size(with_added_tokens=True)
 
@@ -183,7 +182,6 @@ def new_dataloaders(
     if not 0 < pretrain_config.valid_ratio < 1:
         raise ValueError("Validation 비율이 올바르지 않습니다.")
 
-    # Token Stream 저장 경로
     cache_dir = Path("runs/packed_tokens")
     cache_dir.mkdir(parents=True, exist_ok=True)
 
@@ -191,7 +189,6 @@ def new_dataloaders(
     valid_path = cache_dir / "valid.bin"
     meta_path = cache_dir / "meta.json"
 
-    # 로컬 데이터 사용 여부 및 테스트 문서 수
     data_files = (
         getattr(data_config, "data_files", None)
         or os.getenv("KLAUDE_PARQUET_GLOB")
@@ -202,7 +199,6 @@ def new_dataloaders(
     if max_docs < 0:
         raise ValueError("KLAUDE_MAX_DOCS는 0 이상이어야 합니다.")
 
-    # 기존 캐시와 현재 설정 비교
     tokenizer_hash = hashlib.sha256(
         Path(tokenizer_config.tokenizer_path).read_bytes()
     ).hexdigest()
@@ -241,7 +237,6 @@ def new_dataloaders(
                 == previous.get("valid_tokens", -1) * 2
         )
 
-    # 캐시가 없거나 설정이 바뀐 경우 전처리
     if not use_cache:
         logger.info("Token Stream 전처리 시작")
 
@@ -311,7 +306,6 @@ def new_dataloaders(
     else:
         logger.info("기존 Token Stream 캐시 사용")
 
-    # 고정 길이 Dataset 생성
     train_data = PackedTokenDataset(
         train_path,
         pretrain_config.max_seq_len,
@@ -325,7 +319,6 @@ def new_dataloaders(
     if len(train_data) == 0 or len(valid_data) == 0:
         raise ValueError("학습 또는 검증 토큰 수가 부족합니다.")
 
-    # Train Shuffle 재현성
     train_generator = torch.Generator().manual_seed(
         pretrain_config.seed
     )
