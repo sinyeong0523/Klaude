@@ -8,11 +8,21 @@ import torch.nn.functional as F
 import random
 import numpy as np
 
-from configs import PretrainConfig
+from math import ceil
+from tokenizers import Tokenizer
 from torch.utils.data import DataLoader
 
+from configs import (
+    PretrainConfig,
+    ModelConfig,
+    TokenizerConfig,
+    PretrainDatasetConfig,
+)
+from data.dataloader import new_dataloaders
+from model.klaude_model import KlaudeGPT
+
 from pathlib import Path
-from checkpoints.checkpoint import save_checkpoint
+from checkpoints.checkpoint import save_checkpoint, load_checkpoint
 
 logger = logging.getLogger(__name__)
 
@@ -321,6 +331,17 @@ def train_one_epoch(
                 checkpoint_path,
             )
 
+            checkpoint_files = sorted(
+                Path(config.checkpoint_dir).glob("step_*.pt")
+            )
+
+            for old_checkpoint in checkpoint_files[:-3]:
+                old_checkpoint.unlink()
+                logger.info(
+                    "이전 Checkpoint 삭제: %s",
+                    old_checkpoint,
+                )
+
     processed_tokens = total_tokens - initial_tokens
 
     if processed_tokens == 0:
@@ -389,7 +410,6 @@ if __name__ == "__main__":
 
     device = torch.device("cuda")
 
-    # Tokenizer 확인
     tokenizer = Tokenizer.from_file(tokenizer_config.tokenizer_path)
     vocab_size = tokenizer.get_vocab_size(with_added_tokens=True)
 
@@ -401,14 +421,12 @@ if __name__ == "__main__":
     if pad_token_id is None:
         raise ValueError("PAD Token ID를 찾을 수 없습니다.")
 
-    # DataLoader
     train_loader, val_loader = new_dataloaders(
         dataset_config,
         tokenizer_config,
         config,
     )
 
-    # Model
     model = KlaudeGPT(
         pad_token_id=pad_token_id,
         vocab_size=model_config.vocab_size,
@@ -428,11 +446,38 @@ if __name__ == "__main__":
     if config.num_epochs != 1:
         raise ValueError("현재 실행 코드는 1 Epoch만 지원합니다.")
 
-    # 통합 테스트용: 본 학습에서는 None으로 변경
     test_steps = 10
 
     if test_steps is not None:
         total_steps = min(total_steps, test_steps)
+    
+    resume_checkpoint = None
+
+    start_step = 0
+    initial_tokens = 0
+
+    if resume_checkpoint is not None:
+        start_step, saved_total_steps, initial_tokens = load_checkpoint(
+            model=model,
+            optimizer=optimizer,
+            config=config,
+            path=resume_checkpoint,
+        )
+
+        if saved_total_steps != total_steps:
+            raise ValueError(
+                "Checkpoint와 현재 전체 학습 Step이 다릅니다."
+            )
+
+        if start_step >= total_steps:
+            raise ValueError("이미 학습이 완료된 Checkpoint입니다.")
+
+        logger.info(
+            "Checkpoint 복원 완료 | Step: %d/%d | 누적 토큰: %d",
+            start_step,
+            total_steps,
+            initial_tokens,
+        )
 
     logger.info(
         "학습 시작 | Seed: %d | Total Steps: %d",
@@ -446,6 +491,8 @@ if __name__ == "__main__":
         optimizer=optimizer,
         config=config,
         total_steps=total_steps,
+        start_step=start_step,
+        initial_tokens=initial_tokens,
     )
 
     logger.info("학습 완료 | Train Loss: %.4f", train_loss)
