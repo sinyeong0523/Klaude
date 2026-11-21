@@ -35,7 +35,7 @@ def setup_logging(log_path: str = "runs/pretrain.log") -> None:
         ],
         force=True,
     )
-    
+
 def validate_config(config: PretrainConfig) -> None:
     batch_fields = (
         "train_batch_size",
@@ -373,3 +373,83 @@ def validate(
         )
 
     return total_loss / total_tokens
+
+if __name__ == "__main__":
+    config = PretrainConfig()
+    model_config = ModelConfig()
+    tokenizer_config = TokenizerConfig()
+    dataset_config = PretrainDatasetConfig()
+
+    set_seed(config.seed)
+    setup_logging()
+    validate_config(config)
+
+    if not torch.cuda.is_available():
+        raise RuntimeError("CUDA GPU를 사용할 수 없습니다.")
+
+    device = torch.device("cuda")
+
+    # Tokenizer 확인
+    tokenizer = Tokenizer.from_file(tokenizer_config.tokenizer_path)
+    vocab_size = tokenizer.get_vocab_size(with_added_tokens=True)
+
+    if vocab_size != model_config.vocab_size:
+        raise ValueError("Tokenizer와 Model의 Vocabulary 크기가 다릅니다.")
+
+    pad_token_id = tokenizer.token_to_id(tokenizer_config.pad_token)
+
+    if pad_token_id is None:
+        raise ValueError("PAD Token ID를 찾을 수 없습니다.")
+
+    # DataLoader
+    train_loader, val_loader = new_dataloaders(
+        dataset_config,
+        tokenizer_config,
+        config,
+    )
+
+    # Model
+    model = KlaudeGPT(
+        pad_token_id=pad_token_id,
+        vocab_size=model_config.vocab_size,
+        hidden_size=model_config.hidden_size,
+        intermediate_size=model_config.intermediate_size,
+        num_attention_heads=model_config.num_attention_heads,
+        num_hidden_layers=model_config.num_hidden_layers,
+        rms_norm_eps=model_config.rms_norm_eps,
+    ).to(device)
+
+    optimizer = create_optimizer(model, config)
+
+    total_steps = ceil(
+        len(train_loader) / config.gradient_accumulation_steps
+    )
+
+    if config.num_epochs != 1:
+        raise ValueError("현재 실행 코드는 1 Epoch만 지원합니다.")
+
+    # 통합 테스트용: 본 학습에서는 None으로 변경
+    test_steps = 10
+
+    if test_steps is not None:
+        total_steps = min(total_steps, test_steps)
+
+    logger.info(
+        "학습 시작 | Seed: %d | Total Steps: %d",
+        config.seed,
+        total_steps,
+    )
+
+    train_loss = train_one_epoch(
+        model=model,
+        train_loader=train_loader,
+        optimizer=optimizer,
+        config=config,
+        total_steps=total_steps,
+    )
+
+    logger.info("학습 완료 | Train Loss: %.4f", train_loss)
+
+    if test_steps is None:
+        val_loss = validate(model, val_loader, config)
+        logger.info("Validation Loss: %.4f", val_loss)
