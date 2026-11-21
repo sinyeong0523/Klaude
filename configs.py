@@ -54,7 +54,7 @@ class PretrainConfig:
     lr_scheduler: str = "wsd"
     warmup_ratio: float = 0.01
     decay_ratio: float = 0.20
-    min_lr: float = 3e-5
+    min_lr: float = 1e-5
 
     log_interval_steps: int = 90
 
