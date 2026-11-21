@@ -4,6 +4,7 @@ from dataclasses import dataclass
 class PretrainDatasetConfig:
     dataset_name: str = "HuggingFaceFW/fineweb-edu"
     subset: str = "sample-10BT"
+    text_column: str = "text"
 
 
 @dataclass
@@ -13,6 +14,7 @@ class TokenizerConfig:
     eos_token: str = "[EOS]"
     cls_token: str = "[CLS]"
     vocab_size: int = 32000
+    tokenizer_path: str = "tokenizer/vocab.json"
 
 
 @dataclass
