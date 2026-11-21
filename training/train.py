@@ -10,7 +10,7 @@ import numpy as np
 
 from math import ceil
 from tokenizers import Tokenizer
-from torch.utils.data import DataLoader
+from torch.utils.data import DataLoader, Subset
 
 from configs import (
     PretrainConfig,
@@ -231,17 +231,40 @@ def train_one_epoch(
         raise ValueError("초기 누적 토큰 수가 올바르지 않습니다.")
 
     device = next(model.parameters()).device
-    data_iterator = iter(train_loader)
 
-    skip_batches = start_step * accumulation_steps
+    dataset_size = len(train_loader.dataset)
 
-    for _ in range(skip_batches):
-        try:
-            next(data_iterator)
-        except StopIteration:
-            raise RuntimeError(
-                "학습 재개 위치에 도달하기 전에 데이터가 소진되었습니다."
-            ) from None
+    sample_offset = (
+        start_step
+        * accumulation_steps
+        * config.train_batch_size
+    )
+
+    if sample_offset >= dataset_size:
+        raise ValueError("학습 재개 위치가 Dataset 범위를 초과했습니다.")
+
+    generator = torch.Generator().manual_seed(config.seed)
+    indices = torch.randperm(
+        dataset_size,
+        generator=generator,
+    ).tolist()
+
+    remaining_data = Subset(
+        train_loader.dataset,
+        indices[sample_offset:],
+    )
+
+    resume_loader = DataLoader(
+        remaining_data,
+        batch_size=config.train_batch_size,
+        shuffle=False,
+        collate_fn=train_loader.collate_fn,
+        num_workers=config.num_workers,
+        pin_memory=train_loader.pin_memory,
+        generator=torch.Generator().manual_seed(config.seed),
+    )
+
+    data_iterator = iter(resume_loader)
 
     total_loss = 0.0
     total_tokens = initial_tokens
