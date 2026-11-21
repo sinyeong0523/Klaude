@@ -45,7 +45,7 @@ class PretrainConfig:
     use_torch_compile: bool = False
 
     optimizer: str = "adamw"
-    learning_rate: float = 3e-3
+    learning_rate: float = 3e-4
     adam_betas: tuple[float, float] = (0.9, 0.95)
     adam_eps: float = 1e-8
     weight_decay: float = 0.01
@@ -54,7 +54,7 @@ class PretrainConfig:
     lr_scheduler: str = "wsd"
     warmup_ratio: float = 0.01
     decay_ratio: float = 0.20
-    min_lr: float = 0.0
+    min_lr: float = 1e-5
 
     log_interval_steps: int = 90
 
