@@ -8,8 +8,18 @@ import torch.nn.functional as F
 import random
 import numpy as np
 
-from configs import PretrainConfig
+from math import ceil
+from tokenizers import Tokenizer
 from torch.utils.data import DataLoader
+
+from configs import (
+    PretrainConfig,
+    ModelConfig,
+    TokenizerConfig,
+    PretrainDatasetConfig,
+)
+from data.dataloader import new_dataloaders
+from model.klaude_model import KlaudeGPT
 
 from pathlib import Path
 from checkpoints.checkpoint import save_checkpoint
@@ -389,7 +399,6 @@ if __name__ == "__main__":
 
     device = torch.device("cuda")
 
-    # Tokenizer 확인
     tokenizer = Tokenizer.from_file(tokenizer_config.tokenizer_path)
     vocab_size = tokenizer.get_vocab_size(with_added_tokens=True)
 
@@ -401,14 +410,12 @@ if __name__ == "__main__":
     if pad_token_id is None:
         raise ValueError("PAD Token ID를 찾을 수 없습니다.")
 
-    # DataLoader
     train_loader, val_loader = new_dataloaders(
         dataset_config,
         tokenizer_config,
         config,
     )
 
-    # Model
     model = KlaudeGPT(
         pad_token_id=pad_token_id,
         vocab_size=model_config.vocab_size,
@@ -428,7 +435,6 @@ if __name__ == "__main__":
     if config.num_epochs != 1:
         raise ValueError("현재 실행 코드는 1 Epoch만 지원합니다.")
 
-    # 통합 테스트용: 본 학습에서는 None으로 변경
     test_steps = 10
 
     if test_steps is not None:
