@@ -11,7 +11,8 @@ from tokenizers import Tokenizer
 from configs import ModelConfig, PretrainConfig, TokenizerConfig, InferenceConfig
 from model.klaude_model import KlaudeGPT
 
-# **TODO** : inference.py code 원활한 작동을 위한 bash file 생성
+# **TODO** : checkpoint를 이용한 디버깅용 greedy generation test
+# **DONE** : inference.sh 작성 완료
 
 def set_seed(seed: int) -> None:
     """동일한 프롬프트와 시드에서 항상 같은 생성 결과를 재현하기 위해 모든 난수 생성기를 고정합니다."""

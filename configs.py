@@ -64,7 +64,7 @@ class PretrainConfig:
 
 @dataclass
 class InferenceConfig:
-    # CLI argparser default values / 실 작동용 bash file도 만들 예정
+    # CLI argparser default values / inference.sh 파일에 자세한 설명 있음
     checkpoint: str = "auto"
     prompt: str = "The history of artificial intelligence began in"
     prompt_file: str = ""
