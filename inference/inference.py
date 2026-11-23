@@ -489,7 +489,7 @@ if __name__ == "__main__":
     if inference_config.repetition_penalty <= 0.0:
         raise ValueError("--repetition_penalty should be a positive float.")
 
-    set_seed(inference_config=inference_config)
+    set_seed(inference_config.seed)
 
     # device init 및 tokenizer load
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
