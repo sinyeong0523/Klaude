@@ -469,7 +469,7 @@ if __name__ == "__main__":
     if config.num_epochs != 1:
         raise ValueError("현재 실행 코드는 1 Epoch만 지원합니다.")
 
-    test_steps = 10
+    test_steps = None
 
     if test_steps is not None:
         total_steps = min(total_steps, test_steps)

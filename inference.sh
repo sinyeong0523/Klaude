@@ -88,13 +88,15 @@ case "$MODE" in
 #       "$@"
 #     ;;
 
-  greedy)
-    # 3. 디버깅용 결정론적(Greedy) 추론 테스트
+  greedy-test)
+    # 3. 디버깅용 결정론적(Greedy) 생성 테스트
+    LATEST_CKPT=$(ls -1 ~/checkpoints/pretrain_full/step_*.pt 2>/dev/null | tail -n 1 || true)
     python inference.py \
-      --checkpoint "auto" \
-      --output_file "runs/eval_greedy.jsonl" \
+      --checkpoint "${LATEST_CKPT}" \
+      --output_file "runs/eval_greedy_test.jsonl" \
       --temperature 0.0 \
       --repetition_penalty 1.0 \
+      --max_new_tokens 128 \
       "$@"
     ;;
 

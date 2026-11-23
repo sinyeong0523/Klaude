@@ -60,7 +60,7 @@ class PretrainConfig:
     log_interval_steps: int = 90
 
     checkpoint_interval_steps: int = 900
-    checkpoint_dir: str = "checkpoints/saved"
+    checkpoint_dir: str = "checkpoints/pretrain_full"
 
 @dataclass
 class InferenceConfig:
