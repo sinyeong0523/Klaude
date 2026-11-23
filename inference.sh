@@ -63,7 +63,7 @@ fi
 case "$MODE" in
   base)
     # 1. Pretraining(Base) 모델 문장 이어쓰기 테스트
-    python inference.py \
+    python inference/inference.py \
       --checkpoint "auto" \
       --output_file "runs/eval_base.jsonl" \
       --temperature 0.7 \
@@ -73,26 +73,11 @@ case "$MODE" in
       "$@"
     ;;
 
-#   sft)
-#     # 2. Fine-Tuning(SFT) 모델 대화형 지시 이행 테스트
-#     # (SFT 전용 체크포인트 경로가 생기면 --checkpoint 값을 해당 경로로 변경하세요)
-#     python inference.py \
-#       --checkpoint "auto" \
-#       --use_chat_template \
-#       --system_prompt "You are a helpful assistant." \
-#       --output_file "runs/eval_sft.jsonl" \
-#       --temperature 0.3 \
-#       --top_k 50 \
-#       --top_p 0.9 \
-#       --repetition_penalty 1.1 \
-#       "$@"
-#     ;;
 
   greedy-test)
-    # 3. 디버깅용 결정론적(Greedy) 생성 테스트
-    LATEST_CKPT=$(ls -1 ~/checkpoints/pretrain_full/step_*.pt 2>/dev/null | tail -n 1 || true)
-    python inference.py \
-      --checkpoint "${LATEST_CKPT}" \
+    # 2. 디버깅용 결정론적(Greedy) 생성 테스트 (PretrainConfig.checkpoint_dir의 최신 step 자동 로드)
+    python inference/inference.py \
+      --checkpoint "auto" \
       --output_file "runs/eval_greedy_test.jsonl" \
       --temperature 0.0 \
       --repetition_penalty 1.0 \
