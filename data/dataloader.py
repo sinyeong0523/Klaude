@@ -11,6 +11,7 @@ import torch
 from torch.utils.data import DataLoader, Dataset
 from datasets import load_dataset
 from tokenizers import Tokenizer
+from functools import partial
 
 from configs import PretrainDatasetConfig, TokenizerConfig, PretrainConfig
 
@@ -340,6 +341,129 @@ def new_dataloaders(
         collate_fn=collater,
         num_workers=pretrain_config.num_workers,
         pin_memory=torch.cuda.is_available(),
+    )
+
+    return train_loader, valid_loader
+
+ANSWER_OPTIONS = ("A", "B", "C", "D")
+
+def build_context(sample):
+    choices = sample["choices"]
+    if len(choices) != 4:
+        raise ValueError("선택지는 4개여야 합니다.")
+
+    return (
+        f"Question: {sample['question']}\n"
+        f"A. {choices[0]}\n"
+        f"B. {choices[1]}\n"
+        f"C. {choices[2]}\n"
+        f"D. {choices[3]}\n"
+        "Answer:"
+    )
+
+class FinetuneDataset(Dataset):
+    def __init__(self, dataset, tokenizer, max_seq_len):
+        self.dataset = dataset
+        self.tokenizer = tokenizer
+        self.max_seq_len = max_seq_len
+        self.bos_id = tokenizer.token_to_id(
+            TokenizerConfig().bos_token
+        )
+        self.answer_ids = [
+            tokenizer.encode(answer, add_special_tokens=False).ids[0]
+            for answer in ANSWER_OPTIONS
+        ]
+
+    def __len__(self):
+        return len(self.dataset)
+
+    def __getitem__(self, index):
+        sample = self.dataset[index]
+        context = build_context(sample)
+
+        context_ids = self.tokenizer.encode(context).ids
+        context_ids = context_ids[-(self.max_seq_len - 1):]
+
+        input_ids = [self.bos_id] + context_ids
+
+        label_ids = [-100] * len(input_ids)
+        label_ids[-1] = self.answer_ids[sample["answer"]]
+
+        return {
+            "input_ids": torch.tensor(input_ids, dtype=torch.long),
+            "label_ids": torch.tensor(label_ids, dtype=torch.long),
+        }
+
+def finetune_collater(batch, pad_id):
+    input_ids = torch.nn.utils.rnn.pad_sequence(
+        [item["input_ids"] for item in batch],
+        batch_first=True,
+        padding_value=pad_id,
+    )
+
+    label_ids = torch.nn.utils.rnn.pad_sequence(
+        [item["label_ids"] for item in batch],
+        batch_first=True,
+        padding_value=-100,
+    )
+
+    return {
+        "input_ids": input_ids,
+        "label_ids": label_ids,
+        "lengths": torch.tensor(
+            [len(item["input_ids"]) for item in batch],
+            dtype=torch.long,
+        ),
+    }
+
+def new_finetune_dataloaders(
+    tokenizer_config,
+    train_batch_size=4,
+    eval_batch_size=4,
+    max_seq_len=2048,
+    valid_ratio=0.02,
+    seed=42,
+):
+    tokenizer = Tokenizer.from_file(
+        tokenizer_config.tokenizer_path
+    )
+    pad_id = tokenizer.token_to_id(tokenizer_config.pad_token)
+
+    dataset = load_dataset(
+        "parquet",
+        data_files="/data/finetuning-dataset/train.parquet",
+        split="train",
+    )
+
+    split = dataset.train_test_split(
+        test_size=valid_ratio,
+        seed=seed,
+    )
+
+    train_data = FinetuneDataset(
+        split["train"], tokenizer, max_seq_len
+    )
+    valid_data = FinetuneDataset(
+        split["test"], tokenizer, max_seq_len
+    )
+
+    collate_fn = partial(finetune_collater, pad_id=pad_id)
+
+    train_loader = DataLoader(
+        train_data,
+        batch_size=train_batch_size,
+        shuffle=True,
+        generator=torch.Generator().manual_seed(seed),
+        collate_fn=collate_fn,
+        num_workers=0,
+    )
+
+    valid_loader = DataLoader(
+        valid_data,
+        batch_size=eval_batch_size,
+        shuffle=False,
+        collate_fn=collate_fn,
+        num_workers=0,
     )
 
     return train_loader, valid_loader
