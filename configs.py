@@ -60,3 +60,25 @@ class PretrainConfig:
 
     checkpoint_interval_steps: int = 900
     checkpoint_dir: str = "checkpoints/saved"
+
+@dataclass
+class FinetuneConfig:
+    seed: int = 42
+    max_seq_len: int = 2048
+
+    valid_ratio: float = 0.02
+    train_batch_size: int = 4
+    eval_batch_size: int = 4
+    gradient_accumulation_steps: int = 8
+    num_epochs: int = 2
+    learning_rate: float = 2e-5
+
+    weight_decay: float = 0.01
+    max_grad_norm: float = 1.0
+    use_bf16: bool = True
+
+    pretrained_checkpoint: str = "../models/pretrained.pt"
+    checkpoint_dir: str = "checkpoints/finetune"
+    final_checkpoint: str = "../models/finetuned.pt"
+    log_path: str = "runs/finetune.log"
+    log_interval_steps: int = 20
