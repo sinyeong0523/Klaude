@@ -1,4 +1,5 @@
-from dataclasses import dataclass
+import math
+from dataclasses import dataclass, field
 
 @dataclass
 class PretrainDatasetConfig:
@@ -59,7 +60,7 @@ class PretrainConfig:
     log_interval_steps: int = 90
 
     checkpoint_interval_steps: int = 900
-    checkpoint_dir: str = "checkpoints/saved"
+    checkpoint_dir: str = "checkpoints/pretrain_full"
 
 @dataclass
 class FinetuneConfig:
@@ -82,3 +83,32 @@ class FinetuneConfig:
     final_checkpoint: str = "../models/finetuned.pt"
     log_path: str = "runs/finetune.log"
     log_interval_steps: int = 20
+    checkpoint_dir: str = "checkpoints/finetune"
+
+@dataclass
+class InferenceConfig:
+    checkpoint: str = "auto"
+    prompt: str = "The history of artificial intelligence began in"
+    prompt_file: str = ""
+    output_file: str = "runs/generated_outputs.jsonl"
+    use_chat_template: bool = False
+    system_prompt: str = "You are a helpful assistant."
+    start_token: str = "[UNUSED_0]"
+    end_token: str = "[UNUSED_1]"
+    max_new_tokens: int = 256
+    temperature: float = 0.7
+    top_k: int = 50
+    top_p: float = 0.9
+    repetition_penalty: float = 1.1
+    extra_stop_tokens: list[str] = field(default_factory=list)
+    seed: int = 42
+
+    def __post_init__(self):
+        if not (0 <= self.seed <= 2**32 - 1):
+            raise ValueError("seed should be in range 0 - 4294967295(2**32 - 1) integer.")
+        if not math.isfinite(self.temperature):
+            raise ValueError("temperature should be a finite real number (not nan/inf).")
+        if not math.isfinite(self.repetition_penalty) or self.repetition_penalty <= 0.0:
+            raise ValueError("repetition_penalty should be a positive finite real number.")
+        if not self.checkpoint.strip():
+            raise ValueError("checkpoint path empty. ('auto' or valid .pt path required).")
