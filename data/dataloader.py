@@ -418,7 +418,7 @@ def finetune_collater(batch, pad_id):
 
 def new_finetune_dataloaders(
     tokenizer_config,
-    train_batch_size=4,
+    train_batch_size=8,
     eval_batch_size=4,
     max_seq_len=2048,
     valid_ratio=0.02,
