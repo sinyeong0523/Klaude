@@ -68,11 +68,11 @@ class FinetuneConfig:
     max_seq_len: int = 2048
 
     valid_ratio: float = 0.02
-    train_batch_size: int = 4
+    train_batch_size: int = 8
     eval_batch_size: int = 4
-    gradient_accumulation_steps: int = 8
+    gradient_accumulation_steps: int = 2
     num_epochs: int = 2
-    learning_rate: float = 2e-5
+    learning_rate: float = 5e-5
 
     weight_decay: float = 0.01
     max_grad_norm: float = 1.0
@@ -82,8 +82,7 @@ class FinetuneConfig:
     checkpoint_dir: str = "checkpoints/finetune"
     final_checkpoint: str = "../models/finetuned.pt"
     log_path: str = "runs/finetune.log"
-    log_interval_steps: int = 20
-    checkpoint_dir: str = "checkpoints/finetune"
+    log_interval_steps: int = 100
 
 @dataclass
 class InferenceConfig:
