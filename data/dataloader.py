@@ -348,18 +348,13 @@ def new_dataloaders(
 ANSWER_OPTIONS = ("A", "B", "C", "D")
 
 def build_context(sample):
+    question = sample["question"].strip()
     choices = sample["choices"]
-    if len(choices) != 4:
-        raise ValueError("선택지는 4개여야 합니다.")
-
-    return (
-        f"Question: {sample['question']}\n"
-        f"A. {choices[0]}\n"
-        f"B. {choices[1]}\n"
-        f"C. {choices[2]}\n"
-        f"D. {choices[3]}\n"
-        "Answer:"
+    choices_str = " ".join(
+        f"({ANSWER_OPTIONS[i]}) {choice}"
+        for i, choice in enumerate(choices)
     )
+    return f"{question}\n{choices_str}\nAnswer: "
 
 class FinetuneDataset(Dataset):
     def __init__(self, dataset, tokenizer, max_seq_len):
