@@ -11,6 +11,8 @@ from tokenizers import Tokenizer
 from configs import ModelConfig, PretrainConfig, TokenizerConfig, InferenceConfig
 from model.klaude_model import KlaudeGPT
 
+from data.dataloader import ANSWER_OPTIONS
+
 # **TODO** : checkpoint를 이용한 디버깅용 greedy generation test
 # **DONE** : inference.sh 작성 완료
 
@@ -211,6 +213,43 @@ def sample_next_token(
     return torch.multinomial(probs, num_samples=1)
 
 
+def compute_choice_probabilities(
+    last_logits: torch.Tensor,
+    tokenizer: Tokenizer,
+    options: tuple[str, ...] = ANSWER_OPTIONS,
+) -> dict[str, dict[str, float]]:
+    """첫 생성 위치의 logits(1, vocab_size)에서 선택지(A/B/C/D)의 상대·절대 확률을 계산합니다."""
+    logits_1d = last_logits[0].float()
+    answer_ids = [
+        tokenizer.encode(opt, add_special_tokens=False).ids[0]
+        for opt in options
+    ]
+
+    choice_logits = logits_1d[answer_ids]
+    rel_probs = F.softmax(choice_logits, dim=-1).tolist()
+
+    full_probs = F.softmax(logits_1d, dim=-1)[answer_ids].tolist()
+
+    return {
+        opt: {
+            "rel_prob": round(rel_p, 6),
+            "vocab_prob": round(abs_p, 6),
+            "logit": round(float(choice_logits[i].item()), 4),
+        }
+        for i, (opt, rel_p, abs_p) in enumerate(zip(options, rel_probs, full_probs))
+    }
+
+
+def format_choice_probabilities(
+    choice_probs: dict[str, dict[str, float]],
+) -> str:
+    """선택지 확률 딕셔너리를 터미널 및 .txt 출력용 문자열로 변환합니다."""
+    return " | ".join(
+        f"{opt}: {info['rel_prob'] * 100:5.1f}% (전체 {info['vocab_prob'] * 100:4.1f}%, logit {info['logit']:+.2f})"
+        for opt, info in choice_probs.items()
+    )
+
+
 # inference_mode
 @torch.inference_mode()
 def generate_text(
@@ -247,6 +286,15 @@ def generate_text(
     ):
         # [1. Prefill] 입력된 prompt 순회, 첫 다음 토큰 샘플링
         logits, past_key_values = model(input_ids, use_cache=True)
+        first_token_logits = logits[:, -1, :]
+
+        choice_probs = None
+        if inference_config.eval_choices:
+            choice_probs = compute_choice_probabilities(
+                last_logits=first_token_logits,
+                tokenizer=tokenizer,
+            )
+
         next_token = sample_next_token(
             logits[:, -1, :],
             generated_ids=all_ids,
@@ -281,13 +329,16 @@ def generate_text(
     response_text = tokenizer.decode(new_ids)
     formatted_prompt_text = tokenizer.decode(prompt_ids[1:])
     # raw prompt, formatted prompt, model 답변 token length return
-    return {
+    result: dict[str, object] = {
         "prompt": prompt,
         "formatted_prompt": formatted_prompt_text,
         "response": response_text,
         "prompt_tokens": len(prompt_ids),
         "generated_tokens": len(new_ids),
     }
+    if choice_probs is not None:
+        result["choice_probs"] = choice_probs
+    return result
 
 
 # prompt를 external file에서 read.
@@ -368,7 +419,11 @@ def save_results(
             for idx, row in enumerate(results, start=1):
                 f.write(f"=== [Prompt {idx}] ===\n{row['prompt']}\n\n")
                 f.write(f"--- [Response {idx}] (tokens: {row['generated_tokens']}) ---\n")
-                f.write(f"{row['response']}\n\n{'=' * 50}\n\n")
+                f.write(f"{row['response']}\n")
+                if "choice_probs" in row:
+                    f.write(f"--- [Choice Probs {idx}] ---\n")
+                    f.write(f"{format_choice_probabilities(row['choice_probs'])}\n")
+                f.write(f"\n{'=' * 50}\n\n")
 
     return path
 
@@ -468,6 +523,12 @@ def parse_args(inference_config: InferenceConfig) -> InferenceConfig:
         type=int,
         default=inference_config.seed,
         help=f"난수 고정 시드 값 (기본값: {inference_config.seed})",
+    )
+    parser.add_argument(
+        "--eval_choices",
+        action="store_true",
+        default=inference_config.eval_choices,
+        help=f"활성화 시 첫 토큰 위치에서 A/B/C/D 선택지 확률 분포 출력 (기본값: {inference_config.eval_choices})",
     )
     args = parser.parse_args()
     return InferenceConfig(**vars(args))
@@ -606,6 +667,8 @@ if __name__ == "__main__":
         # 터미널 화면에 결과 출력
         print(f"\n[{idx}/{len(prompts)}] Prompt:\n{res['prompt']}")
         print(f"-> Response ({res['generated_tokens']} tokens):\n{res['response']}")
+        if "choice_probs" in res:
+            print(f"-> Choice Probs:\n{format_choice_probabilities(res['choice_probs'])}")
         print("-" * 50)
 
     # 결과를 파일로 저장 (지정된 경우)

@@ -91,6 +91,7 @@ class InferenceConfig:
     repetition_penalty: float = 1.1
     extra_stop_tokens: list[str] = field(default_factory=list)
     seed: int = 42
+    eval_choices: bool = False
 
     def __post_init__(self):
         if not (0 <= self.seed <= 2**32 - 1):

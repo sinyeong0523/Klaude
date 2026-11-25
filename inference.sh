@@ -85,13 +85,39 @@ case "$MODE" in
       "$@"
     ;;
 
+  sft-test-best)
+    # 3. SFT 객관식 문제 테스트 (best.pt)
+    python inference/inference.py \
+      --prompt_file "runs/prompt_example/prompt_example.jsonl" \
+      --checkpoint "checkpoints/finetune/best.pt" \
+      --output_file "runs/inference/finetune_best_test.txt" \
+      --temperature 0.0 \
+      --repetition_penalty 1.0 \
+      --max_new_tokens 1 \
+      --eval_choices \
+      "$@"
+    ;;
+
+  sft-test-last)
+    # 3. SFT 객관식 문제 테스트 (last.pt)
+    python inference/inference.py \
+      --prompt_file "runs/prompt_example/prompt_example.jsonl" \
+      --checkpoint "checkpoints/finetune/last.pt" \
+      --output_file "runs/inference/finetune_last_test.txt" \
+      --temperature 0.0 \
+      --repetition_penalty 1.0 \
+      --max_new_tokens 1 \
+      --eval_choices \
+      "$@"
+    ;;
+
   -h|--help|help)
     python inference.py --help
     ;;
 
   *)
     echo "[Error] Mode not supported: '$MODE'"
-    echo "Usage: ./run_inference.sh [base|sft|greedy|help] [추가 inference.py 인자...]"
+    echo "Usage: ./run_inference.sh [base|sft-test-best|sft-test-last|greedy|help] [추가 inference.py 인자...]"
     exit 1
     ;;
 esac
